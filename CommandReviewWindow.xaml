@@ -1,0 +1,131 @@
+﻿<Window x:Class="QwenLocal.CommandReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Review Command"
+        Width="780"
+        Height="430"
+        MinWidth="650"
+        MinHeight="350"
+        WindowStartupLocation="CenterOwner"
+        Background="#090B0F"
+        Foreground="#F3F4F6">
+
+    <Grid Margin="22">
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Command approval"
+                       FontSize="24"
+                       FontWeight="SemiBold"/>
+
+            <TextBlock Text="Qwen wants to execute a command"
+                       Foreground="#8B95A5"
+                       FontSize="12"
+                       Margin="0,5,0,0"/>
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Margin="0,18,0,12"
+                Background="#0F1319"
+                BorderBrush="#252D39"
+                BorderThickness="1"
+                CornerRadius="9"
+                Padding="13">
+
+            <StackPanel>
+
+                <TextBlock Text="WORKING DIRECTORY"
+                           Foreground="#657184"
+                           FontSize="10"
+                           FontWeight="SemiBold"/>
+
+                <TextBlock x:Name="WorkingDirectoryText"
+                           Foreground="#9CA3AF"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           Margin="0,4,0,0"
+                           TextWrapping="Wrap"/>
+
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="2"
+                Background="#0A0E13"
+                BorderBrush="#D97706"
+                BorderThickness="1"
+                CornerRadius="9"
+                Padding="14">
+
+            <Grid>
+
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="COMMAND"
+                           Foreground="#F59E0B"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           Margin="0,0,0,8"/>
+
+                <TextBox x:Name="CommandText"
+                         Grid.Row="1"
+                         IsReadOnly="True"
+                         IsReadOnlyCaretVisible="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="#F3F4F6"
+                         FontFamily="Consolas"
+                         FontSize="15"
+                         VerticalScrollBarVisibility="Auto"/>
+
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="3"
+              Margin="0,18,0,0">
+
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Text="Nothing runs until you approve."
+                       Foreground="#8B95A5"
+                       VerticalAlignment="Center"/>
+
+            <Button Grid.Column="1"
+                    Width="110"
+                    Height="42"
+                    Margin="0,0,10,0"
+                    Content="Reject"
+                    Background="#141922"
+                    Foreground="White"
+                    BorderBrush="#374151"
+                    BorderThickness="1"
+                    Click="Reject_Click"/>
+
+            <Button Grid.Column="2"
+                    Width="110"
+                    Height="42"
+                    Content="Run"
+                    Background="#92400E"
+                    Foreground="White"
+                    BorderBrush="#F59E0B"
+                    BorderThickness="1"
+                    Click="Run_Click"/>
+
+        </Grid>
+
+    </Grid>
+</Window>
