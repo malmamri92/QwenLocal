@@ -13,6 +13,9 @@ public partial class MainWindow
         var registry = new SkillRegistry();
 
         registry.Register(
+            new ListDirectorySkill());
+
+        registry.Register(
             new SearchProjectSkill());
 
         registry.Register(

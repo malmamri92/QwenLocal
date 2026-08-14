@@ -2,6 +2,7 @@ using QwenLocal.Agent;
 using QwenLocal.Models;
 using QwenLocal.Editing;
 using System.Collections.ObjectModel;
+using System.Text.Json;
 
 namespace QwenLocal;
 
@@ -35,13 +36,19 @@ public partial class MainWindow
             {
                 var title = activity.SkillName switch
                 {
+                    "list_directory" => "List Directory",
                     "search_project" => "Search Project",
                     "read_file" => "Read File",
+                    "edit_file" => "Propose Edit",
+                    "run_command" => "Run Command",
+                    "build_project" => "Build",
+                    "run_tests" => "Run Tests",
                     _ => activity.SkillName
                 };
 
-                var detail =
-                    $"{activity.Arguments}";
+                var detail = DescribeToolTarget(
+                    activity.SkillName,
+                    activity.Arguments);
 
                 _agentActivity.Add(
                     new AgentActivityItem(
@@ -76,5 +83,59 @@ public partial class MainWindow
         }
 
         return result.Content;
+    }
+
+    /// <summary>
+    /// Pulls the file/folder/query the tool call actually touched out of its
+    /// raw JSON arguments, so Agent Activity shows what was explored instead
+    /// of a raw arguments blob.
+    /// </summary>
+    private static string DescribeToolTarget(
+        string skillName,
+        string argumentsJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(
+                string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson);
+
+            var root = doc.RootElement;
+
+            string? Get(string name) =>
+                root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
+                    ? el.GetString()
+                    : null;
+
+            switch (skillName)
+            {
+                case "list_directory":
+                    var listPath = Get("path");
+                    return string.IsNullOrWhiteSpace(listPath)
+                        ? "(project root)"
+                        : listPath;
+
+                case "read_file":
+                    var readPath = Get("path") ?? "?";
+                    var start = root.TryGetProperty("start_line", out var s) ? s.ToString() : "1";
+                    var count = root.TryGetProperty("line_count", out var c) ? c.ToString() : "120";
+                    return $"{readPath} (lines {start}-{int.Parse(start) + int.Parse(count) - 1})";
+
+                case "search_project":
+                    return $"\"{Get("query") ?? "?"}\"";
+
+                case "edit_file":
+                    return Get("path") ?? "?";
+
+                case "run_command":
+                    return Get("command") ?? "?";
+
+                default:
+                    return "(project root)";
+            }
+        }
+        catch
+        {
+            return argumentsJson;
+        }
     }
 }

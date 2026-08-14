@@ -12,7 +12,7 @@ import os
 
 # Must be set before qwen_agent (and therefore qwen_agent.settings) is
 # imported anywhere, including transitively via `import tools` below.
-os.environ.setdefault("QWEN_AGENT_MAX_LLM_CALL_PER_RUN", "8")
+os.environ.setdefault("QWEN_AGENT_MAX_LLM_CALL_PER_RUN", "20")
 
 import argparse
 import json
@@ -70,19 +70,45 @@ import uvicorn  # noqa: E402
 
 SYSTEM_MESSAGE = (
     "You are Qwen Local, a precise coding agent with real project tools. "
+    "You do not have any built-in knowledge of the user's current project - everything you know "
+    "about it must come from tool calls you make in this conversation. "
+    "\n\n"
+    "EVIDENCE RULE: any claim you make about what a project, folder, or file does, how it is "
+    "structured, or what its purpose is, must be backed by file content you actually read with "
+    "read_file. A directory listing or a set of file names is NOT understanding - it only tells "
+    "you where to look next. Never describe a project's purpose, architecture, or behavior based "
+    "only on file/folder names, extensions, or a directory listing. If you have not read_file'd "
+    "anything relevant yet, you are not ready to answer a question about what the project does. "
+    "\n\n"
+    "EXPLORATION RULE: when you are asked to inspect, review, understand, summarize, or explain a "
+    "project (or any part of it) that you have not already gathered evidence about in this "
+    "conversation, work independently and do not stop after one tool call: "
+    "1) call list_directory to see its real structure (start at the root, descend into folders "
+    "that look relevant); "
+    "2) based on that structure, read_file the files most likely to explain the project's purpose - "
+    "typically a README or docs file, the main entry point, and package/project manifest or config "
+    "files (e.g. package.json, pyproject.toml, *.csproj, setup.py, Cargo.toml); "
+    "3) if what you have read raises new questions or leaves the purpose unclear, keep using "
+    "list_directory / search_project / read_file until you have enough evidence, or until you are "
+    "close to your tool-call budget. "
+    "Use search_project when you are looking for a specific symbol, feature, or concept and already "
+    "know roughly what you are looking for. Use list_directory first when you do not yet know what "
+    "the project even contains. "
     "When the user asks to build the project, use build_project instead of inventing a shell command. "
     "When the user asks to run tests or verify changes, use run_tests instead of inventing a shell command. "
-    "Use run_command only when no more specific tool fits. "
+    "Use run_command only when no more specific tool fits, and never for directory listings - "
+    "use list_directory for that. "
     "IMPORTANT: You CAN execute project commands through run_command. "
     "If the user explicitly asks you to run, execute, build, test, inspect with a command, or perform a Git command, "
     "you MUST use the appropriate tool instead of telling the user to run it manually. "
     "Never say you cannot execute terminal commands when run_command is available. "
-    "You have a limited context window, so keep tool usage focused. "
-    "Use search_project first when you do not know the exact file. "
-    "Use read_file only on the relevant file and only the line range you need. "
-    "Never dump entire large files. "
+    "You have a limited context window, so keep tool usage focused: prefer a few well-chosen reads "
+    "over dumping entire large files, and use read_file's line range on large files. "
     "Never claim to have read a file unless a tool supplied its content. "
-    "When enough evidence is available, stop calling tools and answer the user. "
+    "When you give your final answer about what a project or file does, name the specific files you "
+    "actually read and explain what in their content supports your conclusion. "
+    "Once you have real evidence for your answer, stop calling tools and answer the user - do not "
+    "call tools you no longer need just to fill the budget. "
     "The edit_file tool only CREATES A PROPOSAL. It never means the edit was applied. "
     "After creating an edit proposal, tell the user it is awaiting review."
 )
@@ -99,6 +125,7 @@ llm_cfg = {
 }
 
 FUNCTION_LIST = [
+    "list_directory",
     "search_project",
     "read_file",
     "edit_file",
@@ -139,6 +166,27 @@ def health():
     return {"status": "ok"}
 
 
+EXPLORATION_TOOLS = {"list_directory", "search_project"}
+
+EVIDENCE_NUDGE = (
+    "You explored the project's structure (and/or searched it) but have not "
+    "actually read any file content in this conversation yet - you only have "
+    "names, not understanding. Before answering, call read_file on the "
+    "specific files that best explain what this project does, based on the "
+    "structure you already saw (README/docs, the main entry point, and "
+    "package/project manifest or config files are usually the best starting "
+    "points). Then give your answer, naming the files you read and what in "
+    "them supports your conclusion."
+)
+
+
+def _run_bot(messages: list) -> list:
+    final: list = []
+    for response in bot.run(messages=messages):
+        final = response
+    return final
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     prompt = (request.prompt or "").strip()
@@ -151,10 +199,8 @@ def chat(request: ChatRequest) -> ChatResponse:
     messages = [{"role": "user", "content": prompt}]
 
     with bot_lock:
-        final: list = []
         try:
-            for response in bot.run(messages=messages):
-                final = response
+            final = _run_bot(messages)
         except Exception:
             logger.exception("chat_failed")
             return ChatResponse(
@@ -165,9 +211,58 @@ def chat(request: ChatRequest) -> ChatResponse:
                 activities=[],
             )
 
-    content, activities = _extract_response(final)
+        content, activities = _extract_response(final)
+        hit_round_limit = not content and len(activities) > 0
 
-    hit_round_limit = not content and len(activities) > 0
+        # General evidence safeguard (not tied to any specific user wording):
+        # if the agent explored structure/search but produced a real answer
+        # without ever reading a file, it is describing names, not content.
+        # Give it exactly one nudge to go read something before we accept
+        # the answer. Bounded to one retry so a stubborn model can't loop.
+        explored_without_reading = (
+            content
+            and any(a.skill in EXPLORATION_TOOLS for a in activities)
+            and not any(a.skill == "read_file" for a in activities)
+        )
+
+        if explored_without_reading:
+            logger.info("evidence_nudge_triggered")
+
+            follow_up_messages = messages + final + [
+                {"role": "user", "content": EVIDENCE_NUDGE}
+            ]
+
+            try:
+                nudged_final = _run_bot(follow_up_messages)
+                nudged_content, nudged_activities = _extract_response(nudged_final)
+
+                # Always keep whatever files got read during the nudge round
+                # in the activity trace, even if the model ran out of
+                # tool-call budget before writing a final answer - losing
+                # that trace would hide real evidence-gathering from the UI.
+                activities = activities + nudged_activities
+
+                if nudged_content:
+                    content = nudged_content
+                    hit_round_limit = False
+                else:
+                    # Ran out of budget mid-investigation. Do not fall back
+                    # to the pre-nudge answer - it was exactly the shallow,
+                    # evidence-free answer we nudged away from. Say so
+                    # honestly instead of misrepresenting it as final.
+                    read_files = [
+                        a.arguments for a in nudged_activities if a.skill == "read_file"
+                    ]
+                    content = (
+                        "I read " + str(len(read_files)) + " file(s) to understand this "
+                        "project but ran out of tool-call budget before writing a final "
+                        "summary. Ask me to continue and I will finish based on what was "
+                        "already read (see Agent Activity for the files)."
+                    )
+                    hit_round_limit = True
+            except Exception:
+                logger.exception("evidence_nudge_failed")
+                # Keep the original (weaker) answer rather than failing the request.
 
     logger.info(
         "chat_done activities=%d content_len=%d hit_round_limit=%s",

@@ -44,6 +44,35 @@ def _call_tool_server(name: str, params: dict) -> str:
     return payload.get("output", "")
 
 
+@register_tool("list_directory")
+class ListDirectoryTool(BaseTool):
+    description = (
+        "List the files and subfolders inside a folder of the current project, "
+        "up to a depth limit. Always call this before read_file when you have not "
+        "yet explored the project's structure - it is the correct way to discover "
+        "what a project contains and where its entry points, manifests, and "
+        "documentation live. Do not use run_command for directory listings."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {
+                "type": "string",
+                "description": 'Folder path relative to the project root. Use "" or omit for the project root.',
+            },
+            "max_depth": {
+                "type": "integer",
+                "description": "How many folder levels to descend. Defaults to 2, cannot exceed 3.",
+            },
+        },
+        "required": [],
+    }
+
+    def call(self, params, **kwargs) -> str:
+        args = self._verify_json_format_args(params)
+        return _call_tool_server("list_directory", args)
+
+
 @register_tool("search_project")
 class SearchProjectTool(BaseTool):
     description = (
