@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     };
 
     private Process? _serverProcess;
+    private Process? _backendProcess;
+    private QwenLocal.Services.ToolServer? _toolServer;
+    private Agent.AgentBackendClient? _agentBackendClient;
     private CancellationTokenSource? _generationCts;
     private FileSystemWatcher? _projectWatcher;
     private CancellationTokenSource? _refreshCts;
@@ -48,7 +51,11 @@ public partial class MainWindow : Window
     private string? _projectPath;
 
     private const string ServerExe = @"C:\llama.cpp\llama-server.exe";
-    private const string BaseUrl = "http://127.0.0.1:8080";
+    private const int PreferredLlamaPort = 8080;
+    private const int PreferredToolServerPort = 8099;
+    private const int PreferredBackendPort = 8091;
+
+    private string BaseUrl { get; set; } = $"http://127.0.0.1:{PreferredLlamaPort}";
 
     private static readonly HashSet<string> IgnoredFolders =
         new(StringComparer.OrdinalIgnoreCase)
@@ -102,77 +109,14 @@ public partial class MainWindow : Window
 
         try
         {
-            if (await IsServerHealthyAsync())
-            {
-                _serverReady = true;
-                SetStatus("متصل", "#22C55E");
-                return;
-            }
+            await StartLlamaServerAsync();
 
-            var model = FindModel();
+            SetStatus("جاري تشغيل Qwen-Agent...", "#F59E0B");
+            StartToolServer();
+            await StartAgentBackendAsync();
 
-            if (!File.Exists(ServerExe))
-                throw new FileNotFoundException(
-                    "لم يتم العثور على llama-server.exe",
-                    ServerExe);
-
-            if (model is null)
-                throw new FileNotFoundException(
-                    "لم يتم العثور على UD-IQ3_XXS في Downloads.");
-
-            var args =
-                $"-m \"{model}\" " +
-                "--gpu-layers all " +
-                "--ctx-size 8192 " +
-                "--cache-type-k q8_0 " +
-                "--cache-type-v q8_0 " +
-                "--flash-attn on " +
-                "--fit off " +
-                "--jinja " +
-                "--host 127.0.0.1 " +
-                "--port 8080";
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = ServerExe,
-                Arguments = args,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-
-            _serverProcess = new Process
-            {
-                StartInfo = psi,
-                EnableRaisingEvents = true
-            };
-
-            _serverProcess.OutputDataReceived += (_, _) => { };
-            _serverProcess.ErrorDataReceived += (_, _) => { };
-
-            _serverProcess.Start();
-            _serverProcess.BeginOutputReadLine();
-            _serverProcess.BeginErrorReadLine();
-
-            for (var i = 0; i < 180; i++)
-            {
-                if (_serverProcess.HasExited)
-                    throw new Exception(
-                        "llama-server توقف أثناء تحميل النموذج.");
-
-                if (await IsServerHealthyAsync())
-                {
-                    _serverReady = true;
-                    SetStatus("متصل", "#22C55E");
-                    return;
-                }
-
-                await Task.Delay(1000);
-            }
-
-            throw new TimeoutException(
-                "استغرق تحميل Qwen وقتًا أطول من المتوقع.");
+            _serverReady = true;
+            SetStatus("متصل", "#22C55E");
         }
         catch (Exception ex)
         {
@@ -180,10 +124,208 @@ public partial class MainWindow : Window
             SetStatus("غير متصل", "#EF4444");
             ChatOutput.Text =
                 $"تعذر تشغيل Qwen:\n{ex.Message}";
+            Services.AppLog.Error("Startup sequence failed", ex);
         }
     }
 
-    private static async Task<bool> IsServerHealthyAsync()
+    private async Task StartLlamaServerAsync()
+    {
+        BaseUrl = $"http://127.0.0.1:{PreferredLlamaPort}";
+
+        if (await IsUrlHealthyAsync($"{BaseUrl}/health"))
+        {
+            // Already running (started outside the app, or a previous
+            // instance we don't own) - reuse it rather than starting a
+            // second copy on a different port.
+            return;
+        }
+
+        var model = FindModel();
+
+        if (!File.Exists(ServerExe))
+            throw new FileNotFoundException(
+                "لم يتم العثور على llama-server.exe",
+                ServerExe);
+
+        if (model is null)
+            throw new FileNotFoundException(
+                "لم يتم العثور على UD-IQ3_XXS في Downloads.");
+
+        var port =
+            Services.RuntimeConfig.IsPortFree(PreferredLlamaPort)
+                ? PreferredLlamaPort
+                : Services.RuntimeConfig.FindFreePort(PreferredLlamaPort + 1);
+
+        BaseUrl = $"http://127.0.0.1:{port}";
+
+        var args =
+            $"-m \"{model}\" " +
+            "--gpu-layers all " +
+            "--ctx-size 8192 " +
+            "--cache-type-k q8_0 " +
+            "--cache-type-v q8_0 " +
+            "--flash-attn on " +
+            "--fit off " +
+            "--jinja " +
+            "--host 127.0.0.1 " +
+            $"--port {port}";
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = ServerExe,
+            Arguments = args,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        _serverProcess = new Process
+        {
+            StartInfo = psi,
+            EnableRaisingEvents = true
+        };
+
+        var llamaLog = CreateProcessLogWriter("llama-server.log");
+        _serverProcess.OutputDataReceived += (_, e) => llamaLog(e.Data);
+        _serverProcess.ErrorDataReceived += (_, e) => llamaLog(e.Data);
+
+        _serverProcess.Start();
+        _serverProcess.BeginOutputReadLine();
+        _serverProcess.BeginErrorReadLine();
+
+        for (var i = 0; i < 180; i++)
+        {
+            if (_serverProcess.HasExited)
+                throw new Exception(
+                    "llama-server توقف أثناء تحميل النموذج.");
+
+            if (await IsUrlHealthyAsync($"{BaseUrl}/health"))
+                return;
+
+            await Task.Delay(1000);
+        }
+
+        throw new TimeoutException(
+            "استغرق تحميل Qwen وقتًا أطول من المتوقع.");
+    }
+
+    private void StartToolServer()
+    {
+        _toolServer = new Services.ToolServer(
+            _skillRegistry,
+            () => CurrentSkillContext);
+
+        _toolServer.Start(PreferredToolServerPort);
+    }
+
+    private async Task StartAgentBackendAsync()
+    {
+        var backendDir = Services.RuntimeConfig.FindAgentBackendDirectory();
+
+        if (backendDir is null)
+            throw new DirectoryNotFoundException(
+                "لم يتم العثور على مجلد AgentBackend (server.py).");
+
+        var pythonExe = Path.Combine(backendDir, ".venv", "Scripts", "python.exe");
+
+        if (!File.Exists(pythonExe))
+            throw new FileNotFoundException(
+                "لم يتم العثور على بيئة Python (.venv) الخاصة بـ AgentBackend.",
+                pythonExe);
+
+        var backendUrl = $"http://127.0.0.1:{PreferredBackendPort}";
+
+        if (await IsUrlHealthyAsync($"{backendUrl}/health"))
+        {
+            _agentBackendClient = new Agent.AgentBackendClient(Http, backendUrl);
+            return;
+        }
+
+        var port =
+            Services.RuntimeConfig.IsPortFree(PreferredBackendPort)
+                ? PreferredBackendPort
+                : Services.RuntimeConfig.FindFreePort(PreferredBackendPort + 1);
+
+        backendUrl = $"http://127.0.0.1:{port}";
+
+        var args =
+            $"server.py " +
+            $"--port {port} " +
+            $"--llama-url \"{BaseUrl}/v1\" " +
+            $"--tools-url \"{_toolServer!.BaseUrl}\"";
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = pythonExe,
+            Arguments = args,
+            WorkingDirectory = backendDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        _backendProcess = new Process
+        {
+            StartInfo = psi,
+            EnableRaisingEvents = true
+        };
+
+        var backendLog = CreateProcessLogWriter("backend-stdout.log");
+        _backendProcess.OutputDataReceived += (_, e) => backendLog(e.Data);
+        _backendProcess.ErrorDataReceived += (_, e) => backendLog(e.Data);
+
+        _backendProcess.Start();
+        _backendProcess.BeginOutputReadLine();
+        _backendProcess.BeginErrorReadLine();
+
+        _agentBackendClient = new Agent.AgentBackendClient(Http, backendUrl);
+
+        for (var i = 0; i < 60; i++)
+        {
+            if (_backendProcess.HasExited)
+                throw new Exception(
+                    "توقفت عملية AgentBackend أثناء بدء التشغيل. راجع AgentBackend/logs/backend.log.");
+
+            if (await _agentBackendClient.IsHealthyAsync())
+                return;
+
+            await Task.Delay(1000);
+        }
+
+        throw new TimeoutException(
+            "استغرق تشغيل Qwen-Agent Backend وقتًا أطول من المتوقع.");
+    }
+
+    private static Action<string?> CreateProcessLogWriter(string fileName)
+    {
+        var logDir = Path.Combine(AppContext.BaseDirectory, "Logs");
+
+        return line =>
+        {
+            if (string.IsNullOrEmpty(line))
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(logDir);
+
+                var timestamp = DateTime.Now.ToString(
+                    "yyyy-MM-dd HH:mm:ss",
+                    System.Globalization.CultureInfo.InvariantCulture);
+
+                File.AppendAllText(
+                    Path.Combine(logDir, fileName),
+                    $"{timestamp} {line}{Environment.NewLine}");
+            }
+            catch
+            {
+            }
+        };
+    }
+
+    private static async Task<bool> IsUrlHealthyAsync(string healthUrl)
     {
         try
         {
@@ -193,7 +335,7 @@ public partial class MainWindow : Window
 
             using var response =
                 await Http.GetAsync(
-                    $"{BaseUrl}/health",
+                    healthUrl,
                     cts.Token);
 
             return response.IsSuccessStatusCode;
@@ -778,6 +920,15 @@ USER REQUEST:
                 _serverProcess.Kill(
                     entireProcessTree: true);
             }
+
+            if (_backendProcess is not null &&
+                !_backendProcess.HasExited)
+            {
+                _backendProcess.Kill(
+                    entireProcessTree: true);
+            }
+
+            _toolServer?.Stop();
         }
         catch
         {

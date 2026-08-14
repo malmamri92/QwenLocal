@@ -1,4 +1,4 @@
-﻿using QwenLocal.Agent;
+using QwenLocal.Agent;
 using QwenLocal.Models;
 using QwenLocal.Editing;
 using System.Collections.ObjectModel;
@@ -10,15 +10,6 @@ public partial class MainWindow
     private readonly ObservableCollection<AgentActivityItem>
         _agentActivity = new();
 
-    private QwenAgentService CreateAgentService()
-    {
-        return new QwenAgentService(
-            Http,
-            _skillRegistry,
-            BaseUrl
-        );
-    }
-
     private async Task<string> RunAgentAsync(
         string prompt,
         CancellationToken cancellationToken)
@@ -28,11 +19,13 @@ public partial class MainWindow
             _agentActivity.Clear();
         });
 
-        var agent = CreateAgentService();
+        if (_agentBackendClient is null)
+        {
+            return "Qwen-Agent backend غير جاهز بعد. حاول مرة أخرى بعد قليل.";
+        }
 
-        var result = await agent.RunAsync(
+        var result = await _agentBackendClient.RunAsync(
             prompt,
-            CurrentSkillContext,
             cancellationToken
         );
 
@@ -85,4 +78,3 @@ public partial class MainWindow
         return result.Content;
     }
 }
-

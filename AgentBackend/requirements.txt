@@ -1,0 +1,5 @@
+qwen-agent
+qwen-agent[python_executor]
+fastapi
+uvicorn[standard]
+requests
