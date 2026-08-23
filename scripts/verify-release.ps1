@@ -12,6 +12,10 @@ if (-not (Test-Path $python)) { throw "Missing AgentBackend Python runtime: $pyt
     (Join-Path $PSScriptRoot '..\AgentBackend\config.py')
 if ($LASTEXITCODE -ne 0) { throw 'Python syntax check failed.' }
 
+Write-Host 'Checking local OpenAI-compatible provider contract...'
+& $python (Join-Path $PSScriptRoot 'local-provider-smoke.py')
+if ($LASTEXITCODE -ne 0) { throw 'Local provider smoke test failed.' }
+
 Write-Host 'Checking tracked release hygiene...'
 $tracked = git -C (Join-Path $PSScriptRoot '..') ls-files
 $forbidden = $tracked | Where-Object { $_ -match '(^|/)(bin|obj|publish|artifacts|AgentBackend/\.venv|AgentBackend/logs)(/|$)|\.bak$' }
