@@ -3,6 +3,9 @@ obj/
 AgentBackend/.venv/
 AgentBackend/workspace/
 Logs/
+AgentBackend/logs/
+publish/
+artifacts/
 *.bak
 __pycache__/
 *.pyc

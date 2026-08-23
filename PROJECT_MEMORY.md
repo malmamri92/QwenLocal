@@ -27,6 +27,7 @@ Qwen Local is a Windows desktop application for chatting with local AI models an
 - Added llama.cpp performance settings: context size, GPU layers, and Flash Attention.
 - Added approximate model memory and free-disk estimates before launch; explicitly not a VRAM measurement.
 - Added model-list refresh and GGUF extension validation before saving llama.cpp settings.
+- Added release hygiene rules, release checklist, and automated `scripts/verify-release.ps1`.
 - Verified .NET build and Python syntax without loading a model.
 
 ## Invariants
