@@ -171,11 +171,11 @@ public partial class MainWindow : Window
 
         var args =
             $"-m \"{model}\" " +
-            "--gpu-layers all " +
-            "--ctx-size 16384 " +
+            $"--gpu-layers {(Settings.GpuLayers < 0 ? "all" : Settings.GpuLayers.ToString())} " +
+            $"--ctx-size {Settings.ContextSize} " +
             "--cache-type-k q8_0 " +
             "--cache-type-v q8_0 " +
-            "--flash-attn on " +
+            $"--flash-attn {(Settings.FlashAttention ? "on" : "off")} " +
             "--fit off " +
             "--jinja " +
             "--host 127.0.0.1 " +

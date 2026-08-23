@@ -19,6 +19,9 @@ public partial class ModelSetupWindow : Window
         ModelBox.Text = settings.ModelFile ?? ModelSettingsStore.DiscoverModel() ?? "";
         EndpointBox.Text = ModelSettingsStore.NormalizeEndpoint(settings.EndpointUrl);
         ModelNameBox.Text = settings.ModelName == "local-model" ? "" : settings.ModelName;
+        ContextSizeBox.Text = settings.ContextSize.ToString();
+        GpuLayersBox.Text = settings.GpuLayers.ToString();
+        FlashAttentionBox.IsChecked = settings.FlashAttention;
         ModeBox.SelectedValue = settings.ConnectionMode;
         PopulateLocalModels();
         UpdateModeVisibility();
@@ -30,7 +33,10 @@ public partial class ModelSetupWindow : Window
         ServerExecutable = ServerBox.Text.Trim(),
         ModelFile = ModelBox.Text.Trim(),
         EndpointUrl = ModelSettingsStore.NormalizeEndpoint(EndpointBox.Text),
-        ModelName = ModelNameBox.Text.Trim()
+        ModelName = ModelNameBox.Text.Trim(),
+        ContextSize = int.TryParse(ContextSizeBox.Text, out var contextSize) ? contextSize : 16384,
+        GpuLayers = int.TryParse(GpuLayersBox.Text, out var gpuLayers) ? gpuLayers : -1,
+        FlashAttention = FlashAttentionBox.IsChecked == true
     };
 
     private void ModeBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateModeVisibility();
@@ -138,6 +144,12 @@ public partial class ModelSetupWindow : Window
             (!File.Exists(settings.ServerExecutable) || !File.Exists(settings.ModelFile)))
         {
             MessageBox.Show(this, "تحقق من اختيار llama-server.exe وملف GGUF موجودين.", "إعداد غير مكتمل", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (settings.ConnectionMode == "llama.cpp" &&
+            (settings.ContextSize < 512 || settings.ContextSize > 262144 || settings.GpuLayers < -1))
+        {
+            MessageBox.Show(this, "تحقق من حجم السياق وطبقات GPU. حجم السياق بين 512 و262144، وطبقات GPU تبدأ من -1.", "إعداد غير مكتمل", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (settings.ConnectionMode != "llama.cpp" &&

@@ -11,6 +11,9 @@ public sealed class ModelSettings
     public string? ModelFile { get; set; }
     public string EndpointUrl { get; set; } = "http://127.0.0.1:11434/v1";
     public string ModelName { get; set; } = "";
+    public int ContextSize { get; set; } = 16384;
+    public int GpuLayers { get; set; } = -1;
+    public bool FlashAttention { get; set; } = true;
 }
 
 public static class ModelSettingsStore
