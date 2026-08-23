@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text.Json;
+using System.Collections.Generic;
 
 namespace QwenLocal;
 
@@ -19,6 +20,7 @@ public partial class ModelSetupWindow : Window
         EndpointBox.Text = ModelSettingsStore.NormalizeEndpoint(settings.EndpointUrl);
         ModelNameBox.Text = settings.ModelName == "local-model" ? "" : settings.ModelName;
         ModeBox.SelectedValue = settings.ConnectionMode;
+        PopulateLocalModels();
         UpdateModeVisibility();
     }
 
@@ -51,6 +53,19 @@ public partial class ModelSetupWindow : Window
     {
         var dialog = new OpenFileDialog { Filter = "GGUF models (*.gguf)|*.gguf|All files (*.*)|*.*" };
         if (dialog.ShowDialog(this) == true) ModelBox.Text = dialog.FileName;
+    }
+
+    private void PopulateLocalModels()
+    {
+        LocalModelsList.Items.Clear();
+        foreach (var model in ModelSettingsStore.FindLocalModels())
+            LocalModelsList.Items.Add(model);
+    }
+
+    private void LocalModelsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (LocalModelsList.SelectedItem is string value)
+            ModelBox.Text = value[(value.IndexOf("  —  ", StringComparison.Ordinal) + 5)..];
     }
 
     private async void TestConnection_Click(object sender, RoutedEventArgs e)

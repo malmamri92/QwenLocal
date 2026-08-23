@@ -1,7 +1,7 @@
 <Window x:Class="QwenLocal.ModelSetupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="إعداد النموذج المحلي" Width="650" Height="300"
+        Title="إعداد النموذج المحلي" Width="700" Height="470"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Background="#11161D" Foreground="#F3F4F6">
     <Grid Margin="24">
@@ -29,6 +29,9 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBox x:Name="ModelBox" Margin="0,0,10,0" Padding="8" Background="#202938" Foreground="White" BorderBrush="#334155"/>
             <Button Grid.Column="1" Content="اختيار النموذج" Padding="12,6" Click="ChooseModel_Click"/>
+            <ListBox x:Name="LocalModelsList" Grid.Row="1" Grid.ColumnSpan="2" Height="100" Margin="0,8,0,0"
+                     Background="#202938" Foreground="#E5E7EB" BorderBrush="#334155"
+                     SelectionChanged="LocalModelsList_SelectionChanged"/>
         </Grid>
         <StackPanel x:Name="EndpointGrid" Grid.Row="3" Visibility="Collapsed" Margin="0,0,0,10">
             <TextBlock Text="عنوان الخادم" Foreground="#9CA3AF" Margin="0,0,0,4"/>

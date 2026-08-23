@@ -79,4 +79,33 @@ public static class ModelSettingsStore
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .FirstOrDefault();
     }
+
+    public static IReadOnlyList<string> FindLocalModels()
+    {
+        var folders = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+            Path.Combine(AppContext.BaseDirectory, "Models")
+        };
+
+        return folders.Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.gguf", SearchOption.TopDirectoryOnly))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(path => path)
+            .Select(path => $"{FormatSize(new FileInfo(path).Length)}  —  {path}")
+            .ToList();
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        var size = bytes;
+        var units = new[] { "B", "KB", "MB", "GB", "TB" };
+        var unit = 0;
+        while (size >= 1024 && unit < units.Length - 1)
+        {
+            size /= 1024;
+            unit++;
+        }
+        return $"{size:0.##} {units[unit]}";
+    }
 }

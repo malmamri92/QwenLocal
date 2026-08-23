@@ -23,6 +23,7 @@ Qwen Local is a Windows desktop application for chatting with local AI models an
 - Normalized `/v1` URLs to prevent duplicate `/v1/v1` requests.
 - Added Arabic customer setup documentation.
 - Deferred ToolServer/AgentBackend startup until project-agent features are used.
+- Added local GGUF model listing with file-size display and direct selection; no download behavior.
 - Verified .NET build and Python syntax without loading a model.
 
 ## Invariants
