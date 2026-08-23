@@ -24,6 +24,7 @@ public partial class ModelSetupWindow : Window
         FlashAttentionBox.IsChecked = settings.FlashAttention;
         ModeBox.SelectedValue = settings.ConnectionMode;
         PopulateLocalModels();
+        UpdateModelEstimate();
         UpdateModeVisibility();
     }
 
@@ -72,6 +73,41 @@ public partial class ModelSetupWindow : Window
     {
         if (LocalModelsList.SelectedItem is string value)
             ModelBox.Text = value[(value.IndexOf("  —  ", StringComparison.Ordinal) + 5)..];
+        UpdateModelEstimate();
+    }
+
+    private void ModelBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateModelEstimate();
+
+    private void ContextSizeBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateModelEstimate();
+
+    private void UpdateModelEstimate()
+    {
+        var path = ModelBox.Text.Trim();
+        if (!File.Exists(path))
+        {
+            ModelEstimateText.Text = "اختر نموذج GGUF لعرض تقدير الموارد.";
+            return;
+        }
+
+        var modelBytes = new FileInfo(path).Length;
+        var context = int.TryParse(ContextSizeBox.Text, out var value) ? value : 16384;
+        var estimatedBytes = modelBytes * 1.15 + Math.Max(0, context) * 4096L;
+        var drive = new DriveInfo(Path.GetPathRoot(path)!);
+        ModelEstimateText.Text =
+            $"تقدير الذاكرة: {FormatBytes(estimatedBytes)} تقريبًا | المساحة الحرة: {FormatBytes(drive.AvailableFreeSpace)}. " +
+            "التقدير تقريبي ولا يقيس VRAM الفعلية.";
+    }
+
+    private static string FormatBytes(double bytes)
+    {
+        var units = new[] { "B", "MB", "GB", "TB" };
+        var unit = 0;
+        while (bytes >= 1024 && unit < units.Length - 1)
+        {
+            bytes /= 1024;
+            unit++;
+        }
+        return $"{bytes:0.##} {units[unit]}";
     }
 
     private async void TestConnection_Click(object sender, RoutedEventArgs e)

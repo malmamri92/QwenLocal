@@ -25,6 +25,7 @@ Qwen Local is a Windows desktop application for chatting with local AI models an
 - Deferred ToolServer/AgentBackend startup until project-agent features are used.
 - Added local GGUF model listing with file-size display and direct selection; no download behavior.
 - Added llama.cpp performance settings: context size, GPU layers, and Flash Attention.
+- Added approximate model memory and free-disk estimates before launch; explicitly not a VRAM measurement.
 - Verified .NET build and Python syntax without loading a model.
 
 ## Invariants

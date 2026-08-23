@@ -27,17 +27,19 @@
         </Grid>
         <Grid x:Name="ModelGrid" Grid.Row="4" VerticalAlignment="Top">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBox x:Name="ModelBox" Margin="0,0,10,0" Padding="8" Background="#202938" Foreground="White" BorderBrush="#334155"/>
+            <TextBox x:Name="ModelBox" Margin="0,0,10,0" Padding="8" Background="#202938" Foreground="White" BorderBrush="#334155" TextChanged="ModelBox_TextChanged"/>
             <Button Grid.Column="1" Content="اختيار النموذج" Padding="12,6" Click="ChooseModel_Click"/>
             <ListBox x:Name="LocalModelsList" Grid.Row="1" Grid.ColumnSpan="2" Height="100" Margin="0,8,0,0"
                      Background="#202938" Foreground="#E5E7EB" BorderBrush="#334155"
                      SelectionChanged="LocalModelsList_SelectionChanged"/>
+            <TextBlock x:Name="ModelEstimateText" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
+                       Foreground="#9CA3AF" TextWrapping="Wrap"/>
         </Grid>
         <Grid x:Name="PerformanceGrid" Grid.Row="5" Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <StackPanel Margin="0,0,8,0">
                 <TextBlock Text="حجم السياق" Foreground="#9CA3AF" Margin="0,0,0,4"/>
-                <TextBox x:Name="ContextSizeBox" Padding="8" Text="16384" Background="#202938" Foreground="White" BorderBrush="#334155"/>
+                <TextBox x:Name="ContextSizeBox" Padding="8" Text="16384" Background="#202938" Foreground="White" BorderBrush="#334155" TextChanged="ContextSizeBox_TextChanged"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Margin="4,0,4,0">
                 <TextBlock Text="طبقات GPU (-1 تلقائي)" Foreground="#9CA3AF" Margin="0,0,0,4"/>
