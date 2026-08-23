@@ -69,6 +69,14 @@ public partial class ModelSetupWindow : Window
             LocalModelsList.Items.Add(model);
     }
 
+    private void RefreshModels_Click(object sender, RoutedEventArgs e)
+    {
+        var selected = ModelBox.Text;
+        PopulateLocalModels();
+        ModelBox.Text = selected;
+        UpdateModelEstimate();
+    }
+
     private void LocalModelsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (LocalModelsList.SelectedItem is string value)
@@ -180,6 +188,12 @@ public partial class ModelSetupWindow : Window
             (!File.Exists(settings.ServerExecutable) || !File.Exists(settings.ModelFile)))
         {
             MessageBox.Show(this, "تحقق من اختيار llama-server.exe وملف GGUF موجودين.", "إعداد غير مكتمل", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (settings.ConnectionMode == "llama.cpp" &&
+            !string.Equals(Path.GetExtension(settings.ModelFile), ".gguf", StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, "اختر ملف نموذج بصيغة GGUF.", "إعداد غير مكتمل", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (settings.ConnectionMode == "llama.cpp" &&

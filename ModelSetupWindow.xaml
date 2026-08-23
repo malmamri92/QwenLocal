@@ -32,6 +32,7 @@
             <ListBox x:Name="LocalModelsList" Grid.Row="1" Grid.ColumnSpan="2" Height="100" Margin="0,8,0,0"
                      Background="#202938" Foreground="#E5E7EB" BorderBrush="#334155"
                      SelectionChanged="LocalModelsList_SelectionChanged"/>
+            <Button Grid.Row="3" Content="تحديث قائمة النماذج" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,5" Click="RefreshModels_Click"/>
             <TextBlock x:Name="ModelEstimateText" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,8,0,0"
                        Foreground="#9CA3AF" TextWrapping="Wrap"/>
         </Grid>
