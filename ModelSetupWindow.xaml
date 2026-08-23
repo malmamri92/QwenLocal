@@ -21,6 +21,10 @@
             </ComboBox>
             <TextBlock Text="اسم ملف الإعداد" Foreground="#9CA3AF" Margin="0,8,0,4"/>
             <TextBox x:Name="ProfileNameBox" Padding="8" Text="الافتراضي" Background="#202938" Foreground="White" BorderBrush="#334155"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <ComboBox x:Name="ProfileListBox" Width="420" Padding="8" Background="#202938" Foreground="Black"/>
+                <Button Content="تحميل الملف" Margin="8,0,0,0" Padding="10,5" Click="LoadProfile_Click"/>
+            </StackPanel>
         </StackPanel>
         <Grid x:Name="ServerGrid" Grid.Row="3" Margin="0,0,0,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

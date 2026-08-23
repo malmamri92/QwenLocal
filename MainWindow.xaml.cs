@@ -1347,6 +1347,23 @@ USER REQUEST:
             });
         });
     }
+
+    private void SaveChat_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = "Qwen chat (*.txt)|*.txt|Markdown (*.md)|*.md", FileName = "qwen-chat.txt" };
+        if (dialog.ShowDialog(this) == true)
+            File.WriteAllText(dialog.FileName, ChatOutput.Text, Encoding.UTF8);
+    }
+
+    private void OpenChat_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Chat files (*.txt;*.md)|*.txt;*.md|All files (*.*)|*.*" };
+        if (dialog.ShowDialog(this) == true)
+        {
+            ChatOutput.Text = File.ReadAllText(dialog.FileName);
+            ChatScroll.ScrollToEnd();
+        }
+    }
     private void TitleBar_MouseLeftButtonDown(
         object sender,
         MouseButtonEventArgs e)

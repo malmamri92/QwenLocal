@@ -25,6 +25,7 @@ public partial class ModelSetupWindow : Window
         FlashAttentionBox.IsChecked = settings.FlashAttention;
         ModeBox.SelectedValue = settings.ConnectionMode;
         PopulateLocalModels();
+        PopulateProfiles();
         UpdateModelEstimate();
         UpdateModeVisibility();
     }
@@ -76,6 +77,36 @@ public partial class ModelSetupWindow : Window
         var selected = ModelBox.Text;
         PopulateLocalModels();
         ModelBox.Text = selected;
+        UpdateModelEstimate();
+    }
+
+    private void PopulateProfiles()
+    {
+        ProfileListBox.Items.Clear();
+        foreach (var profile in ModelSettingsStore.LoadProfiles())
+            ProfileListBox.Items.Add(profile.Name);
+        if (ProfileListBox.Items.Count > 0)
+            ProfileListBox.SelectedIndex = 0;
+    }
+
+    private void LoadProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProfileListBox.SelectedItem is not string name)
+            return;
+        var profile = ModelSettingsStore.LoadProfiles()
+            .FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (profile is null) return;
+        var settings = profile.Settings;
+        ProfileNameBox.Text = profile.Name;
+        ModeBox.SelectedValue = settings.ConnectionMode;
+        ServerBox.Text = settings.ServerExecutable ?? "";
+        ModelBox.Text = settings.ModelFile ?? "";
+        EndpointBox.Text = settings.EndpointUrl;
+        ModelNameBox.Text = settings.ModelName;
+        ContextSizeBox.Text = settings.ContextSize.ToString();
+        GpuLayersBox.Text = settings.GpuLayers.ToString();
+        FlashAttentionBox.IsChecked = settings.FlashAttention;
+        UpdateModeVisibility();
         UpdateModelEstimate();
     }
 

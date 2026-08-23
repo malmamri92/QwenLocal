@@ -616,6 +616,10 @@
             Cursor="Hand"
             ToolTip="نسخ آخر رد"
             Click="CopyLastButton_Click"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2,0,0,2">
+        <Button Content="حفظ" Padding="8,3" Margin="0,0,6,0" Click="SaveChat_Click"/>
+        <Button Content="فتح" Padding="8,3" Click="OpenChat_Click"/>
+    </StackPanel>
 </Grid>
                     </ScrollViewer>
                 </Border>
