@@ -115,10 +115,6 @@ public partial class MainWindow : Window
         {
             await StartLlamaServerAsync();
 
-            SetStatus("جاري تشغيل Qwen-Agent...", "#F59E0B");
-            StartToolServer();
-            await StartAgentBackendAsync();
-
             _serverReady = true;
             SetStatus("متصل", "#22C55E");
         }
@@ -232,6 +228,24 @@ public partial class MainWindow : Window
             () => CurrentSkillContext);
 
         _toolServer.Start(PreferredToolServerPort);
+    }
+
+    private async Task EnsureAgentRuntimeAsync()
+    {
+        if (_agentBackendClient is not null &&
+            await _agentBackendClient.IsHealthyAsync())
+            return;
+
+        SetStatus("جاري تشغيل أدوات المشروع...", "#F59E0B");
+        _toolServer ??= new Services.ToolServer(
+            _skillRegistry,
+            () => CurrentSkillContext);
+
+        if (_toolServer.Port == 0)
+            _toolServer.Start(PreferredToolServerPort);
+
+        await StartAgentBackendAsync();
+        SetStatus("متصل", "#22C55E");
     }
 
     private async Task StartAgentBackendAsync()
@@ -761,7 +775,13 @@ private (int visible, int indexable) CountProjectFiles(string root)
             await Task.Delay(500);
 
             await StartLlamaServerAsync();
-            await StartAgentBackendAsync();
+            if (_toolServer is not null || _agentBackendClient is not null)
+            {
+                _toolServer?.Stop();
+                _toolServer = null;
+                StartToolServer();
+                await StartAgentBackendAsync();
+            }
 
             _serverReady = true;
         }
@@ -857,6 +877,8 @@ private (int visible, int indexable) CountProjectFiles(string root)
             {
                 ChatOutput.Text += "[Agent working...]" + Environment.NewLine;
                 ChatScroll.ScrollToEnd();
+
+                await EnsureAgentRuntimeAsync();
 
                 var agentReply = await RunAgentAsync(
                     prompt,

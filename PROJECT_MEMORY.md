@@ -22,6 +22,7 @@ Qwen Local is a Windows desktop application for chatting with local AI models an
 - Added local endpoint health/model discovery through `/v1/models`.
 - Normalized `/v1` URLs to prevent duplicate `/v1/v1` requests.
 - Added Arabic customer setup documentation.
+- Deferred ToolServer/AgentBackend startup until project-agent features are used.
 - Verified .NET build and Python syntax without loading a model.
 
 ## Invariants
@@ -31,6 +32,7 @@ Qwen Local is a Windows desktop application for chatting with local AI models an
 3. Keep file edits and command execution behind the existing C# approval boundary.
 4. Do not claim a model works without a real local runtime test.
 5. Preserve unrelated user changes in the working tree.
+6. Normal chat must not require the project-agent runtime to start.
 
 ## Next development slices
 
