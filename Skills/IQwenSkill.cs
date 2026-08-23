@@ -22,7 +22,8 @@ public sealed record CommandApprovalRequest(
 
 public sealed record SkillContext(
     string? ProjectPath,
-    Func<CommandApprovalRequest, Task<bool>>? ApproveCommand = null
+    Func<CommandApprovalRequest, Task<bool>>? ApproveCommand = null,
+    bool AutoApplyEdits = false
 );
 
 public sealed record SkillResult(
@@ -41,3 +42,4 @@ public interface IQwenSkill
         CancellationToken cancellationToken = default
     );
 }
+

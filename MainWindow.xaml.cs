@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using QwenLocal.Models;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -13,6 +14,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using QwenLocal.Services;
 
 namespace QwenLocal;
 
@@ -50,12 +52,15 @@ public partial class MainWindow : Window
     private bool _serverReady;
     private string? _projectPath;
 
-    private const string ServerExe = @"C:\llama.cpp\llama-server.exe";
     private const int PreferredLlamaPort = 8080;
     private const int PreferredToolServerPort = 8099;
     private const int PreferredBackendPort = 8091;
 
     private string BaseUrl { get; set; } = $"http://127.0.0.1:{PreferredLlamaPort}";
+    private string ApiBaseUrl => BaseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+        ? BaseUrl
+        : $"{BaseUrl}/v1";
+    private ModelSettings Settings { get; set; } = ModelSettingsStore.Load();
 
     private static readonly HashSet<string> IgnoredFolders =
         new(StringComparer.OrdinalIgnoreCase)
@@ -86,21 +91,20 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             InputBox.Focus();
+            if (Settings.ConnectionMode == "llama.cpp" &&
+                (!File.Exists(Settings.ServerExecutable) || !File.Exists(Settings.ModelFile)))
+            {
+                var setup = new ModelSetupWindow(Settings) { Owner = this };
+                if (setup.ShowDialog() != true)
+                {
+                    SetStatus("غير مُعد", "#EF4444");
+                    ChatOutput.Text = "اختر مشغل النموذج وملف GGUF من إعداد الاتصال للبدء.";
+                    return;
+                }
+                Settings = setup.Settings;
+            }
             await StartServerAsync();
         };
-    }
-
-    private string? FindModel()
-    {
-        var downloads = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads");
-
-        return Directory.GetFiles(
-            downloads,
-            "*UD-IQ3_XXS*.gguf",
-            SearchOption.TopDirectoryOnly)
-            .FirstOrDefault();
     }
 
     private async Task StartServerAsync()
@@ -130,6 +134,17 @@ public partial class MainWindow : Window
 
     private async Task StartLlamaServerAsync()
     {
+        if (Settings.ConnectionMode != "llama.cpp")
+        {
+            BaseUrl = Settings.EndpointUrl.TrimEnd('/');
+            if (!ModelSettingsStore.IsLocalEndpoint(BaseUrl))
+                throw new InvalidOperationException("عنوان الخادم يجب أن يكون محليًا على جهاز العميل.");
+            if (!await IsUrlHealthyAsync($"{BaseUrl}/models"))
+                throw new InvalidOperationException(
+                    $"تعذر الاتصال بالخادم المحلي: {BaseUrl}");
+            return;
+        }
+
         BaseUrl = $"http://127.0.0.1:{PreferredLlamaPort}";
 
         if (await IsUrlHealthyAsync($"{BaseUrl}/health"))
@@ -140,16 +155,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        var model = FindModel();
+        var serverExe = Settings.ServerExecutable!;
+        var model = Settings.ModelFile!;
 
-        if (!File.Exists(ServerExe))
+        if (!File.Exists(serverExe))
             throw new FileNotFoundException(
-                "لم يتم العثور على llama-server.exe",
-                ServerExe);
+                "لم يتم العثور على llama-server.exe في المسار المحفوظ.",
+                serverExe);
 
-        if (model is null)
-            throw new FileNotFoundException(
-                "لم يتم العثور على UD-IQ3_XXS في Downloads.");
+        if (!File.Exists(model))
+            throw new FileNotFoundException("لم يتم العثور على ملف النموذج في المسار المحفوظ.", model);
 
         var port =
             Services.RuntimeConfig.IsPortFree(PreferredLlamaPort)
@@ -161,7 +176,7 @@ public partial class MainWindow : Window
         var args =
             $"-m \"{model}\" " +
             "--gpu-layers all " +
-            "--ctx-size 8192 " +
+            "--ctx-size 16384 " +
             "--cache-type-k q8_0 " +
             "--cache-type-v q8_0 " +
             "--flash-attn on " +
@@ -172,7 +187,7 @@ public partial class MainWindow : Window
 
         var psi = new ProcessStartInfo
         {
-            FileName = ServerExe,
+            FileName = serverExe,
             Arguments = args,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -252,7 +267,7 @@ public partial class MainWindow : Window
         var args =
             $"server.py " +
             $"--port {port} " +
-            $"--llama-url \"{BaseUrl}/v1\" " +
+            $"--llama-url \"{ApiBaseUrl}\" " +
             $"--tools-url \"{_toolServer!.BaseUrl}\"";
 
         var psi = new ProcessStartInfo
@@ -370,12 +385,117 @@ public partial class MainWindow : Window
             new DirectoryInfo(path).Name;
 
         ProjectPathText.Text = path;
+        CloseFolderButton.IsEnabled = true;
 
         RefreshProjectTree();
         StartProjectWatcher(path);
         _ = StartIndexingAsync(path);
     }
 
+    private void CloseFolderButton_Click(
+        object sender,
+        RoutedEventArgs e)
+    {
+        CloseCurrentProject();
+    }
+
+    private async void ModelSetupButton_Click(object sender, RoutedEventArgs e)
+    {
+        var setup = new ModelSetupWindow(Settings) { Owner = this };
+        if (setup.ShowDialog() == true)
+        {
+            Settings = setup.Settings;
+
+            if (_serverProcess is not null && !_serverProcess.HasExited)
+            {
+                SetStatus("جاري تطبيق النموذج الجديد...", "#F59E0B");
+                await RestartOwnedAgentRuntimeAsync();
+                if (_serverReady)
+                    SetStatus("متصل", "#22C55E");
+                else
+                    SetStatus("غير متصل", "#EF4444");
+            }
+            else
+            {
+                MessageBox.Show(
+                    this,
+                    "تم حفظ الإعدادات. ستُستخدم عند بدء التشغيل.",
+                    "تم الحفظ",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+        }
+    }
+
+    private void CloseCurrentProject()
+    {
+        // Stop watching the old project.
+        if (_projectWatcher is not null)
+        {
+            try
+            {
+                _projectWatcher.EnableRaisingEvents = false;
+                _projectWatcher.Dispose();
+            }
+            catch
+            {
+            }
+
+            _projectWatcher = null;
+        }
+
+        // Cancel delayed tree refresh work.
+        if (_refreshCts is not null)
+        {
+            try
+            {
+                _refreshCts.Cancel();
+                _refreshCts.Dispose();
+            }
+            catch
+            {
+            }
+
+            _refreshCts = null;
+        }
+
+        // Cancel indexing of the old project.
+        if (_indexingCts is not null)
+        {
+            try
+            {
+                _indexingCts.Cancel();
+                _indexingCts.Dispose();
+            }
+            catch
+            {
+            }
+
+            _indexingCts = null;
+        }
+
+        // Forget the old project's index in this UI session.
+        _projectIndex = null;
+        _indexedFileCount = 0;
+
+        // Clear any pending edit proposal belonging to the old project.
+        QwenLocal.Editing.EditProposalStore.Current = null;
+
+        // Disconnect the project from all skills.
+        _projectPath = null;
+
+        // Reset project UI.
+        FilesTree.ItemsSource = null;
+
+        ProjectNameText.Text = "No project";
+        ProjectPathText.Text = "Open a folder to begin";
+        ProjectStatsText.Text = "0 files";
+
+        CloseFolderButton.IsEnabled = false;
+
+        // This deliberately does NOT stop llama-server or AgentBackend.
+        // The model stays loaded and ready for the next folder.
+    }
     private void RefreshProjectTree()
     {
         if (_projectPath is null ||
@@ -590,6 +710,70 @@ private (int visible, int indexable) CountProjectFiles(string root)
         });
     }
 
+    private async Task RestartOwnedAgentRuntimeAsync()
+    {
+        try
+        {
+            _serverReady = false;
+
+            if (_backendProcess is not null)
+            {
+                try
+                {
+                    if (!_backendProcess.HasExited)
+                    {
+                        _backendProcess.Kill(
+                            entireProcessTree: true);
+
+                        await _backendProcess.WaitForExitAsync();
+                    }
+                }
+                catch
+                {
+                }
+
+                _backendProcess.Dispose();
+                _backendProcess = null;
+            }
+
+            _agentBackendClient = null;
+
+            if (_serverProcess is not null)
+            {
+                try
+                {
+                    if (!_serverProcess.HasExited)
+                    {
+                        _serverProcess.Kill(
+                            entireProcessTree: true);
+
+                        await _serverProcess.WaitForExitAsync();
+                    }
+                }
+                catch
+                {
+                }
+
+                _serverProcess.Dispose();
+                _serverProcess = null;
+            }
+
+            await Task.Delay(500);
+
+            await StartLlamaServerAsync();
+            await StartAgentBackendAsync();
+
+            _serverReady = true;
+        }
+        catch (Exception ex)
+        {
+            Services.AppLog.Error(
+                "Failed to restart local agent runtime after cancellation",
+                ex);
+
+            _serverReady = false;
+        }
+    }
     private async void SendButton_Click(
         object sender,
         RoutedEventArgs e)
@@ -597,6 +781,9 @@ private (int visible, int indexable) CountProjectFiles(string root)
         if (_generationCts is not null)
         {
             _generationCts.Cancel();
+
+            await RestartOwnedAgentRuntimeAsync();
+
             return;
         }
 
@@ -641,6 +828,19 @@ private (int visible, int indexable) CountProjectFiles(string root)
             $"أنت:\n{prompt}\n\nQwen:\n";
 
         ChatScroll.ScrollToEnd();
+
+        if (!string.IsNullOrWhiteSpace(_projectPath))
+        {
+            var fastReply =
+                TryHandleFolderFastPath(prompt);
+
+            if (!string.IsNullOrWhiteSpace(fastReply))
+            {
+                ChatOutput.Text += fastReply;
+                ChatScroll.ScrollToEnd();
+                return;
+            }
+        }
 
         _generationCts =
             new CancellationTokenSource();
@@ -694,7 +894,7 @@ USER REQUEST:
 
             var body = new
             {
-                model = "qwen3-coder",
+                model = Settings.ConnectionMode == "llama.cpp" ? "qwen3-coder" : Settings.ModelName,
                 messages = new[]
                 {
                     new
@@ -714,7 +914,7 @@ USER REQUEST:
             using var request =
                 new HttpRequestMessage(
                     HttpMethod.Post,
-                    $"{BaseUrl}/v1/chat/completions");
+                    $"{ApiBaseUrl}/chat/completions");
 
             request.Content =
                 new StringContent(
@@ -827,6 +1027,269 @@ USER REQUEST:
             ChatScroll.ScrollToEnd();
         }
     }
+    private string? TryHandleFolderFastPath(string prompt)
+    {
+        if (string.IsNullOrWhiteSpace(_projectPath) ||
+            !Directory.Exists(_projectPath))
+        {
+            return null;
+        }
+
+        var text =
+            prompt.Trim().ToLowerInvariant();
+
+        // Fast Path is ONLY for short, read-only folder fact questions.
+        // Any request that may modify files or perform development work
+        // must always go to the full Agent.
+        var mutationOrDevelopmentRequest =
+            text.Contains("اكتب") ||
+            text.Contains("اكتب في") ||
+            text.Contains("عدل") ||
+            text.Contains("عدّل") ||
+            text.Contains("تعديل") ||
+            text.Contains("أنشئ") ||
+            text.Contains("انشئ") ||
+            text.Contains("احذف") ||
+            text.Contains("نفذ") ||
+            text.Contains("نفّذ") ||
+            text.Contains("ابني") ||
+            text.Contains("ابنِ") ||
+            text.Contains("ابدأ") ||
+            text.Contains("افتح") ||
+            text.Contains("write") ||
+            text.Contains("edit") ||
+            text.Contains("modify") ||
+            text.Contains("create") ||
+            text.Contains("delete") ||
+            text.Contains("remove") ||
+            text.Contains("implement") ||
+            text.Contains("build") ||
+            text.Contains("execute") ||
+            text.Contains("run ") ||
+            text.Contains(".md") ||
+            text.Contains(".cs") ||
+            text.Contains(".py") ||
+            text.Contains(".swift") ||
+            text.Contains(".json") ||
+            text.Contains(".xaml");
+
+        if (mutationOrDevelopmentRequest)
+            return null;
+
+        // Long or multi-line prompts are not simple folder-fact questions.
+        // Send them to the Agent rather than trying to classify them here.
+        if (text.Length > 180 ||
+            text.Contains("`n") ||
+            text.Contains("`r"))
+        {
+            return null;
+        }
+
+        var asksFileCount =
+            text.Contains("عدد الملفات") ||
+            (text.Contains("كم") && text.Contains("ملف")) ||
+            text.Contains("how many files") ||
+            text.Contains("file count");
+
+        var asksFolderCount =
+            text.Contains("عدد المجلدات") ||
+            (text.Contains("كم") && text.Contains("مجلد")) ||
+            text.Contains("how many folders") ||
+            text.Contains("folder count") ||
+            text.Contains("directory count");
+
+        var asksSize =
+            text.Contains("حجم المجلد") ||
+            text.Contains("حجم الملفات") ||
+            text.Contains("كم الحجم") ||
+            text.Contains("كم حجم") ||
+            text.Contains("folder size") ||
+            text.Contains("total size");
+
+        var asksTypes =
+            text.Contains("أنواع الملفات") ||
+            text.Contains("انواع الملفات") ||
+            text.Contains("امتدادات") ||
+            text.Contains("file types") ||
+            text.Contains("extensions");
+
+        if (!asksFileCount &&
+            !asksFolderCount &&
+            !asksSize &&
+            !asksTypes)
+        {
+            return null;
+        }
+
+        try
+        {
+            var recursive =
+                text.Contains("كل المجلدات") ||
+                text.Contains("المجلدات الفرعية") ||
+                text.Contains("داخل المجلدات") ||
+                text.Contains("recursive") ||
+                text.Contains("all subfolders") ||
+                text.Contains("including subfolders");
+
+            var options =
+                new EnumerationOptions
+                {
+                    RecurseSubdirectories = recursive,
+                    IgnoreInaccessible = true,
+                    ReturnSpecialDirectories = false
+                };
+
+            var files =
+                Directory
+                    .EnumerateFiles(
+                        _projectPath,
+                        "*",
+                        options)
+                    .ToArray();
+
+            string[] directories =
+                asksFolderCount
+                    ? Directory
+                        .EnumerateDirectories(
+                            _projectPath,
+                            "*",
+                            options)
+                        .ToArray()
+                    : Array.Empty<string>();
+
+            long totalBytes = 0;
+
+            if (asksSize)
+            {
+                foreach (var file in files)
+                {
+                    try
+                    {
+                        totalBytes +=
+                            new FileInfo(file).Length;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            var scope =
+                recursive
+                    ? "بما فيها المجلدات الفرعية"
+                    : "في المجلد الحالي";
+
+            // Fastest common case: user only asked for file count.
+            if (asksFileCount &&
+                !asksFolderCount &&
+                !asksSize &&
+                !asksTypes)
+            {
+                _agentActivity.Clear();
+                _agentActivity.Add(
+                    new AgentActivityItem(
+                        "Folder Facts",
+                        scope,
+                        true));
+
+                return
+                    $"عدد الملفات {scope}: {files.Length:N0}.";
+            }
+
+            var answer =
+                new List<string>();
+
+            if (asksFileCount)
+                answer.Add(
+                    $"عدد الملفات {scope}: {files.Length:N0}");
+
+            if (asksFolderCount)
+                answer.Add(
+                    $"عدد المجلدات {scope}: {directories.Length:N0}");
+
+            if (asksSize)
+                answer.Add(
+                    $"حجم الملفات {scope}: {FormatFastPathBytes(totalBytes)}");
+
+            if (asksTypes)
+            {
+                var groups =
+                    files
+                        .GroupBy(
+                            file =>
+                            {
+                                var ext =
+                                    Path.GetExtension(file);
+
+                                return string.IsNullOrWhiteSpace(ext)
+                                    ? "[بدون امتداد]"
+                                    : ext.ToLowerInvariant();
+                            })
+                        .OrderByDescending(group => group.Count())
+                        .ThenBy(group => group.Key)
+                        .ToArray();
+
+                if (groups.Length == 0)
+                {
+                    answer.Add("أنواع الملفات: لا توجد ملفات.");
+                }
+                else
+                {
+                    answer.Add("أنواع الملفات:");
+
+                    foreach (var group in groups)
+                    {
+                        answer.Add(
+                            $"- {group.Key}: {group.Count():N0}");
+                    }
+                }
+            }
+
+            _agentActivity.Clear();
+            _agentActivity.Add(
+                new AgentActivityItem(
+                    "Folder Facts",
+                    scope,
+                    true));
+
+            return string.Join(
+                Environment.NewLine,
+                answer);
+        }
+        catch (Exception ex)
+        {
+            Services.AppLog.Error(
+                "Folder fast-path failed",
+                ex);
+
+            // Fall back to Qwen-Agent if deterministic handling fails.
+            return null;
+        }
+    }
+
+    private static string FormatFastPathBytes(long bytes)
+    {
+        string[] units =
+        {
+            "B",
+            "KB",
+            "MB",
+            "GB",
+            "TB"
+        };
+
+        double value = bytes;
+        var unit = 0;
+
+        while (value >= 1024 &&
+               unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return $"{value:0.##} {units[unit]}";
+    }
     private void CopyLastButton_Click(object sender, RoutedEventArgs e)
     {
         var text = ChatOutput.Text;
@@ -937,6 +1400,13 @@ USER REQUEST:
         base.OnClosed(e);
     }
 }
+
+
+
+
+
+
+
 
 
 

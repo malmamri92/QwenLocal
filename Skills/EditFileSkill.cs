@@ -59,7 +59,7 @@ public sealed class EditFileSkill : IQwenSkill
         var newText = newElement.GetString();
 
         if (string.IsNullOrWhiteSpace(relativePath) ||
-            string.IsNullOrEmpty(oldText) ||
+            oldText is null ||
             newText is null)
         {
             return new SkillResult(
@@ -117,37 +117,57 @@ public sealed class EditFileSkill : IQwenSkill
                     Encoding.UTF8,
                     cancellationToken);
 
-            var first =
-                original.IndexOf(
-                    oldText,
-                    StringComparison.Ordinal);
+            string updated;
 
-            if (first < 0)
+            if (oldText.Length == 0)
             {
-                return new SkillResult(
-                    false,
-                    "",
-                    "old_text was not found exactly in the file. Read the relevant section again before editing.");
+                // Empty old_text is allowed only when the existing file
+                // itself is empty. This lets the agent populate a new
+                // zero-byte project document without using shell redirects.
+                if (original.Length != 0)
+                {
+                    return new SkillResult(
+                        false,
+                        "",
+                        "old_text may be empty only when the target file is empty.");
+                }
+
+                updated = newText;
             }
-
-            var second =
-                original.IndexOf(
-                    oldText,
-                    first + oldText.Length,
-                    StringComparison.Ordinal);
-
-            if (second >= 0)
+            else
             {
-                return new SkillResult(
-                    false,
-                    "",
-                    "old_text appears more than once. Use a more specific section so the edit is unambiguous.");
-            }
+                var first =
+                    original.IndexOf(
+                        oldText,
+                        StringComparison.Ordinal);
 
-            var updated =
-                original[..first] +
-                newText +
-                original[(first + oldText.Length)..];
+                if (first < 0)
+                {
+                    return new SkillResult(
+                        false,
+                        "",
+                        "old_text was not found exactly in the file. Read the relevant section again before editing.");
+                }
+
+                var second =
+                    original.IndexOf(
+                        oldText,
+                        first + oldText.Length,
+                        StringComparison.Ordinal);
+
+                if (second >= 0)
+                {
+                    return new SkillResult(
+                        false,
+                        "",
+                        "old_text appears more than once. Use a more specific section so the edit is unambiguous.");
+                }
+
+                updated =
+                    original[..first] +
+                    newText +
+                    original[(first + oldText.Length)..];
+            }
 
             EditProposalStore.Current =
                 new PendingEditProposal(
@@ -158,6 +178,19 @@ public sealed class EditFileSkill : IQwenSkill
                     updated,
                     oldText,
                     newText);
+
+            if (context.AutoApplyEdits)
+            {
+                await EditProposalStore.ApplyAsync(
+                    cancellationToken);
+
+                EditProposalStore.Clear();
+
+                return new SkillResult(
+                    true,
+                    $"Edit applied successfully: {relativePath}\n" +
+                    "The file WAS changed on disk. A backup was created before writing.");
+            }
 
             return new SkillResult(
                 true,
@@ -174,4 +207,5 @@ public sealed class EditFileSkill : IQwenSkill
         }
     }
 }
+
 

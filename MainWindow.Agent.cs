@@ -1,4 +1,4 @@
-using QwenLocal.Agent;
+﻿using QwenLocal.Agent;
 using QwenLocal.Models;
 using QwenLocal.Editing;
 using System.Collections.ObjectModel;
@@ -22,7 +22,7 @@ public partial class MainWindow
 
         if (_agentBackendClient is null)
         {
-            return "Qwen-Agent backend غير جاهز بعد. حاول مرة أخرى بعد قليل.";
+            return "Qwen-Agent backend ط؛ظٹط± ط¬ط§ظ‡ط² ط¨ط¹ط¯. ط­ط§ظˆظ„ ظ…ط±ط© ط£ط®ط±ظ‰ ط¨ط¹ط¯ ظ‚ظ„ظٹظ„.";
         }
 
         var result = await _agentBackendClient.RunAsync(
@@ -62,24 +62,42 @@ public partial class MainWindow
 
         if (EditProposalStore.Current is not null)
         {
-            Dispatcher.Invoke(() =>
+            if (_commandPermissionMode ==
+                QwenLocal.Permissions.CommandPermissionMode.FullAgent)
             {
-                var review =
-                    new EditReviewWindow(
-                        EditProposalStore.Current)
-                    {
-                        Owner = this
-                    };
+                // Full Agent mode: apply the pending edit automatically.
+                // EditProposalStore.ApplyAsync creates a backup first.
+                await EditProposalStore.ApplyAsync(
+                    cancellationToken);
 
-                var approved =
-                    review.ShowDialog() == true;
+                EditProposalStore.Clear();
 
-                if (approved &&
-                    !string.IsNullOrWhiteSpace(_projectPath))
+                if (!string.IsNullOrWhiteSpace(_projectPath))
                 {
                     _ = StartIndexingAsync(_projectPath);
                 }
-            });
+            }
+            else
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    var review =
+                        new EditReviewWindow(
+                            EditProposalStore.Current!)
+                        {
+                            Owner = this
+                        };
+
+                    var approved =
+                        review.ShowDialog() == true;
+
+                    if (approved &&
+                        !string.IsNullOrWhiteSpace(_projectPath))
+                    {
+                        _ = StartIndexingAsync(_projectPath);
+                    }
+                });
+            }
         }
 
         return result.Content;
@@ -139,3 +157,4 @@ public partial class MainWindow
         }
     }
 }
+

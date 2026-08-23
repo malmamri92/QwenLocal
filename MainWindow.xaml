@@ -318,6 +318,18 @@
                            Foreground="{StaticResource TextMuted}"
                            FontSize="12"/>
 
+                <Button Content="إعداد النموذج"
+                        Margin="14,0,0,0"
+                        Padding="9,4"
+                        Foreground="#CBD5E1"
+                        Background="#11161D"
+                        BorderBrush="#252D39"
+                        BorderThickness="1"
+                        FontSize="11"
+                        Cursor="Hand"
+                        Click="ModelSetupButton_Click"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+
                 <Button x:Name="PermissionModeButton"
                         Content="Permissions: Ask"
                         Margin="14,0,0,0"
@@ -434,11 +446,27 @@
                                TextTrimming="CharacterEllipsis"
                                Margin="2,0,0,12"/>
 
-                    <Button Grid.Row="3"
-                            Style="{StaticResource SidebarButton}"
-                            Content="+  Open Folder"
-                            Click="OpenFolderButton_Click"
-                            Margin="0,0,0,14"/>
+                    <Grid Grid.Row="3"
+                          Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                Style="{StaticResource SidebarButton}"
+                                Content="+  Open Folder"
+                                Click="OpenFolderButton_Click"
+                                Margin="0,0,6,0"/>
+
+                        <Button Grid.Column="1"
+                                x:Name="CloseFolderButton"
+                                Style="{StaticResource SidebarButton}"
+                                Content="Close"
+                                Click="CloseFolderButton_Click"
+                                IsEnabled="False"
+                                Padding="14,0"/>
+                    </Grid>
 
                     <Border Grid.Row="4"
                             Background="#0A0E13"
@@ -543,7 +571,7 @@
                                FontWeight="SemiBold"/>
 
                     <TextBlock Grid.Column="1"
-                               Text="Qwen3-Coder 30B-A3B · UD-IQ3_XXS · 8K"
+                               Text="Qwen3-Coder 30B-A3B · UD-Q4_K_XL · 16K"
                                Foreground="#657184"
                                FontSize="12"
                                VerticalAlignment="Center"/>
@@ -635,6 +663,8 @@
         </Grid>
     </Grid>
 </Window>
+
+
 
 
 

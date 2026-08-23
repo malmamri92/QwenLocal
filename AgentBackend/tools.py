@@ -1,8 +1,8 @@
-"""Qwen-Agent tool wrappers.
+﻿"""Qwen-Agent tool wrappers.
 
 Every tool here is intentionally a thin proxy: it does zero real work itself.
 It just POSTs the model's arguments to the WPF-hosted ToolServer, which runs
-the actual (already existing, already tested) C# skill — including the
+the actual (already existing, already tested) C# skill â€” including the
 approval dialogs for edit_file / run_command. This keeps exactly one
 implementation of each skill (the C# one) instead of duplicating logic here.
 """
@@ -47,22 +47,28 @@ def _call_tool_server(name: str, params: dict) -> str:
 @register_tool("list_directory")
 class ListDirectoryTool(BaseTool):
     description = (
-        "List the files and subfolders inside a folder of the current project, "
-        "up to a depth limit. Always call this before read_file when you have not "
-        "yet explored the project's structure - it is the correct way to discover "
-        "what a project contains and where its entry points, manifests, and "
-        "documentation live. Do not use run_command for directory listings."
+        "Inspect any opened folder. Default summary mode returns exact immediate "
+        "file count, folder count, total immediate file size, and file-type counts "
+        "WITHOUT dumping file names. For simple questions about file counts, sizes, "
+        "or types, call this once in summary mode and answer immediately. "
+        "Use browse mode only when actual names or structure are required."
     )
+
     parameters = {
         "type": "object",
         "properties": {
             "path": {
                 "type": "string",
-                "description": 'Folder path relative to the project root. Use "" or omit for the project root.',
+                "description": 'Folder path relative to the opened root. Use "" for root.',
+            },
+            "mode": {
+                "type": "string",
+                "enum": ["summary", "browse"],
+                "description": "Defaults to summary. Use browse only when names are needed.",
             },
             "max_depth": {
                 "type": "integer",
-                "description": "How many folder levels to descend. Defaults to 2, cannot exceed 3.",
+                "description": "Browse depth. Defaults to 1, cannot exceed 3.",
             },
         },
         "required": [],
@@ -70,8 +76,11 @@ class ListDirectoryTool(BaseTool):
 
     def call(self, params, **kwargs) -> str:
         args = self._verify_json_format_args(params)
-        return _call_tool_server("list_directory", args)
 
+        if "mode" not in args:
+            args["mode"] = "summary"
+
+        return _call_tool_server("list_directory", args)
 
 @register_tool("search_project")
 class SearchProjectTool(BaseTool):
@@ -213,3 +222,5 @@ class RunTestsTool(BaseTool):
 
     def call(self, params, **kwargs) -> str:
         return _call_tool_server("run_tests", {})
+
+

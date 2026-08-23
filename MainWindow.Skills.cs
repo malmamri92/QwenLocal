@@ -39,7 +39,9 @@ public partial class MainWindow
     private SkillContext CurrentSkillContext =>
         new(
             _projectPath,
-            ApproveCommandAsync);
+            ApproveCommandAsync,
+            _commandPermissionMode ==
+                CommandPermissionMode.FullAgent);
 
     private Task<bool> ApproveCommandAsync(
         CommandApprovalRequest request)
@@ -71,4 +73,5 @@ public partial class MainWindow
         return tcs.Task;
     }
 }
+
 

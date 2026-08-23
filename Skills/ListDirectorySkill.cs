@@ -1,17 +1,12 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Text.Json;
 
 namespace QwenLocal.Skills;
 
-/// <summary>
-/// Gives the agent a real way to explore an unfamiliar project's structure
-/// before reading files, instead of guessing paths or falling back to
-/// run_command with a shell listing command.
-/// </summary>
 public sealed class ListDirectorySkill : IQwenSkill
 {
-    private const int MaxEntriesPerCall = 400;
+    private const int MaxEntriesPerCall = 250;
 
     private static readonly HashSet<string> IgnoredFolders =
         new(StringComparer.OrdinalIgnoreCase)
@@ -25,22 +20,26 @@ public sealed class ListDirectorySkill : IQwenSkill
     public SkillDefinition Definition { get; } =
         new(
             "list_directory",
-            "List the files and subfolders inside a folder of the current project, up to a depth limit. " +
-            "Always call this before read_file when you have not yet explored the project's structure - " +
-            "it is the correct way to discover what a project contains and where its entry points, " +
-            "manifests, and documentation live. Do not use run_command for directory listings.",
+            "Inspect any opened folder. Default mode is summary and returns counts, sizes, and file types without dumping file names. " +
+            "Use browse mode only when actual file/folder names are needed.",
             new[]
             {
                 new SkillParameter(
                     "path",
                     "string",
-                    "Folder path relative to the project root. Use \"\" or omit for the project root.",
+                    "Folder path relative to the opened root. Use empty string for root.",
+                    false
+                ),
+                new SkillParameter(
+                    "mode",
+                    "string",
+                    "summary or browse. Defaults to summary.",
                     false
                 ),
                 new SkillParameter(
                     "max_depth",
                     "integer",
-                    "How many folder levels to descend. Defaults to 2, cannot exceed 3.",
+                    "Browse depth. Defaults to 1 and cannot exceed 3.",
                     false
                 )
             }
@@ -52,10 +51,8 @@ public sealed class ListDirectorySkill : IQwenSkill
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(context.ProjectPath))
-        {
             return Task.FromResult(
-                new SkillResult(false, "", "No project is currently open."));
-        }
+                new SkillResult(false, "", "No folder is currently open."));
 
         var relativePath = "";
 
@@ -65,7 +62,20 @@ public sealed class ListDirectorySkill : IQwenSkill
             relativePath = pathElement.GetString() ?? "";
         }
 
-        var maxDepth = 2;
+        var mode = "summary";
+
+        if (arguments.TryGetProperty("mode", out var modeElement) &&
+            modeElement.ValueKind == JsonValueKind.String)
+        {
+            mode = (modeElement.GetString() ?? "summary")
+                .Trim()
+                .ToLowerInvariant();
+        }
+
+        if (mode != "browse")
+            mode = "summary";
+
+        var maxDepth = 1;
 
         if (arguments.TryGetProperty("max_depth", out var depthElement) &&
             depthElement.TryGetInt32(out var requestedDepth))
@@ -75,53 +85,147 @@ public sealed class ListDirectorySkill : IQwenSkill
 
         try
         {
-            var projectRoot = Path.GetFullPath(context.ProjectPath);
+            var root = Path.GetFullPath(context.ProjectPath);
 
-            var startPath = string.IsNullOrWhiteSpace(relativePath)
-                ? projectRoot
-                : Path.GetFullPath(Path.Combine(projectRoot, relativePath));
+            var startPath =
+                string.IsNullOrWhiteSpace(relativePath)
+                    ? root
+                    : Path.GetFullPath(
+                        Path.Combine(root, relativePath));
 
             var rootWithSeparator =
-                projectRoot.TrimEnd(
+                root.TrimEnd(
                     Path.DirectorySeparatorChar,
                     Path.AltDirectorySeparatorChar)
                 + Path.DirectorySeparatorChar;
 
-            if (!startPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(startPath, projectRoot, StringComparison.OrdinalIgnoreCase))
+            if (!startPath.StartsWith(
+                    rootWithSeparator,
+                    StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(
+                    startPath,
+                    root,
+                    StringComparison.OrdinalIgnoreCase))
             {
                 return Task.FromResult(
-                    new SkillResult(false, "", "Listing outside the current project is blocked."));
+                    new SkillResult(
+                        false,
+                        "",
+                        "Listing outside the opened folder is blocked."));
             }
 
             if (!Directory.Exists(startPath))
             {
                 return Task.FromResult(
-                    new SkillResult(false, "", $"Folder not found: {relativePath}"));
+                    new SkillResult(
+                        false,
+                        "",
+                        $"Folder not found: {relativePath}"));
             }
 
+            var directories =
+                Directory.EnumerateDirectories(startPath)
+                    .Where(d =>
+                        !IgnoredFolders.Contains(
+                            Path.GetFileName(d)))
+                    .ToArray();
+
+            var files =
+                Directory.EnumerateFiles(startPath)
+                    .ToArray();
+
+            long totalBytes = 0;
+
+            foreach (var file in files)
+            {
+                try
+                {
+                    totalBytes += new FileInfo(file).Length;
+                }
+                catch
+                {
+                }
+            }
+
+            var extensionGroups =
+                files
+                    .GroupBy(
+                        file =>
+                        {
+                            var ext = Path.GetExtension(file);
+
+                            return string.IsNullOrWhiteSpace(ext)
+                                ? "[no extension]"
+                                : ext.ToLowerInvariant();
+                        })
+                    .OrderByDescending(g => g.Count())
+                    .ThenBy(g => g.Key)
+                    .ToArray();
+
             var sb = new StringBuilder();
+
+            sb.AppendLine("FOLDER SUMMARY");
+            sb.AppendLine(
+                $"Path: {(string.IsNullOrWhiteSpace(relativePath) ? "(root)" : relativePath)}");
+
+            sb.AppendLine($"Files: {files.Length}");
+            sb.AppendLine($"Folders: {directories.Length}");
+            sb.AppendLine(
+                $"Total immediate entries: {files.Length + directories.Length}");
+
+            sb.AppendLine(
+                $"Immediate file size: {FormatBytes(totalBytes)}");
+
+            if (extensionGroups.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("FILE TYPES:");
+
+                foreach (var group in extensionGroups)
+                    sb.AppendLine($"{group.Key}: {group.Count()}");
+            }
+
+            // Summary mode intentionally stops here.
+            if (mode == "summary")
+            {
+                sb.AppendLine();
+                sb.AppendLine(
+                    "NOTE: summary mode intentionally omitted file names. " +
+                    "Use mode=browse only if names are actually needed.");
+
+                return Task.FromResult(
+                    new SkillResult(
+                        true,
+                        sb.ToString().TrimEnd()));
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("CONTENTS:");
+
             var entryCount = 0;
             var truncated = false;
 
-            sb.AppendLine(
-                $"STRUCTURE of {(string.IsNullOrWhiteSpace(relativePath) ? "(project root)" : relativePath)}:");
-
-            WriteEntries(startPath, projectRoot, 0, maxDepth, sb, ref entryCount, ref truncated);
+            WriteEntries(
+                startPath,
+                0,
+                maxDepth,
+                sb,
+                ref entryCount,
+                ref truncated);
 
             if (entryCount == 0)
-            {
                 sb.AppendLine("(empty folder)");
-            }
 
             if (truncated)
             {
                 sb.AppendLine(
-                    $"...[listing truncated after {MaxEntriesPerCall} entries - call again with a narrower path]");
+                    $"...[listing truncated after {MaxEntriesPerCall} entries]");
             }
 
             return Task.FromResult(
-                new SkillResult(true, sb.ToString().TrimEnd()));
+                new SkillResult(
+                    true,
+                    sb.ToString().TrimEnd()));
         }
         catch (Exception ex)
         {
@@ -130,9 +234,28 @@ public sealed class ListDirectorySkill : IQwenSkill
         }
     }
 
+    private static string FormatBytes(long bytes)
+    {
+        string[] units =
+        {
+            "B", "KB", "MB", "GB", "TB"
+        };
+
+        double value = bytes;
+        var unit = 0;
+
+        while (value >= 1024 &&
+               unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+
+        return $"{value:0.##} {units[unit]}";
+    }
+
     private static void WriteEntries(
         string directory,
-        string projectRoot,
         int depth,
         int maxDepth,
         StringBuilder sb,
@@ -147,35 +270,47 @@ public sealed class ListDirectorySkill : IQwenSkill
 
         try
         {
-            subdirectories = Directory.EnumerateDirectories(directory).OrderBy(Path.GetFileName);
-            files = Directory.EnumerateFiles(directory).OrderBy(Path.GetFileName);
+            subdirectories =
+                Directory.EnumerateDirectories(directory)
+                    .Where(d =>
+                        !IgnoredFolders.Contains(
+                            Path.GetFileName(d)))
+                    .OrderBy(Path.GetFileName);
+
+            files =
+                Directory.EnumerateFiles(directory)
+                    .OrderBy(Path.GetFileName);
         }
         catch
         {
             return;
         }
 
-        var indent = new string(' ', depth * 2);
+        var indent =
+            new string(' ', depth * 2);
 
         foreach (var dir in subdirectories)
         {
-            var name = Path.GetFileName(dir);
-
-            if (IgnoredFolders.Contains(name))
-                continue;
-
             if (entryCount >= MaxEntriesPerCall)
             {
                 truncated = true;
                 return;
             }
 
-            sb.AppendLine($"{indent}{name}/");
+            sb.AppendLine(
+                $"{indent}{Path.GetFileName(dir)}/");
+
             entryCount++;
 
             if (depth + 1 < maxDepth)
             {
-                WriteEntries(dir, projectRoot, depth + 1, maxDepth, sb, ref entryCount, ref truncated);
+                WriteEntries(
+                    dir,
+                    depth + 1,
+                    maxDepth,
+                    sb,
+                    ref entryCount,
+                    ref truncated);
 
                 if (truncated)
                     return;
@@ -190,10 +325,11 @@ public sealed class ListDirectorySkill : IQwenSkill
                 return;
             }
 
-            var name = Path.GetFileName(file);
-            var size = new FileInfo(file).Length;
+            var info = new FileInfo(file);
 
-            sb.AppendLine($"{indent}{name} ({size:N0} bytes)");
+            sb.AppendLine(
+                $"{indent}{info.Name} ({info.Length:N0} bytes)");
+
             entryCount++;
         }
     }

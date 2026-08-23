@@ -1,4 +1,4 @@
-"""Qwen Local agent backend.
+﻿"""Qwen Local agent backend.
 
 WPF -> (this process, FastAPI) -> qwen_agent.Assistant -> llama-server.
 
@@ -12,7 +12,7 @@ import os
 
 # Must be set before qwen_agent (and therefore qwen_agent.settings) is
 # imported anywhere, including transitively via `import tools` below.
-os.environ.setdefault("QWEN_AGENT_MAX_LLM_CALL_PER_RUN", "20")
+os.environ.setdefault("QWEN_AGENT_MAX_LLM_CALL_PER_RUN", "8")
 
 import argparse
 import json
@@ -30,7 +30,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--llama-url", default="http://127.0.0.1:8080/v1")
     parser.add_argument("--tools-url", default="http://127.0.0.1:8099")
-    parser.add_argument("--max-input-tokens", type=int, default=6000)
+    parser.add_argument("--max-input-tokens", type=int, default=12000)
     parser.add_argument("--model", default="qwen3-coder")
     parser.add_argument(
         "--log-dir",
@@ -69,7 +69,7 @@ from qwen_agent.agents import Assistant  # noqa: E402
 import uvicorn  # noqa: E402
 
 SYSTEM_MESSAGE = (
-    "You are Qwen Local, a precise coding agent with real project tools. "
+    "You are Qwen Local, a capable general local agent with real tools for folders, files, data, and software projects. "
     "You do not have any built-in knowledge of the user's current project - everything you know "
     "about it must come from tool calls you make in this conversation. "
     "\n\n"
@@ -80,20 +80,31 @@ SYSTEM_MESSAGE = (
     "only on file/folder names, extensions, or a directory listing. If you have not read_file'd "
     "anything relevant yet, you are not ready to answer a question about what the project does. "
     "\n\n"
-    "EXPLORATION RULE: when you are asked to inspect, review, understand, summarize, or explain a "
-    "project (or any part of it) that you have not already gathered evidence about in this "
-    "conversation, work independently and do not stop after one tool call: "
-    "1) call list_directory to see its real structure (start at the root, descend into folders "
-    "that look relevant); "
+    "GENERAL REASONING RULE: first determine what kind of task and content you are dealing with from "
+    "the user's request and the evidence returned by tools. Never assume an opened folder is source code. "
+    "It may contain photos, videos, documents, datasets, game mods, archives, or mixed files. "
+    "For simple factual questions, use the minimum tool calls necessary and answer immediately once the "
+    "requested fact is known. Do not investigate unrelated concepts, search for source code, entry points, "
+    "README files, or manifests unless that information is actually needed for the user's request. "
+    "\n\n"
+    "SOFTWARE EXPLORATION RULE: when the opened content is actually a software project and the user asks "
+    "you to inspect, review, understand, summarize, debug, or explain it, work independently: "
+    "1) call list_directory to see the relevant structure (start at the root and descend only when needed; "
+    "avoid broad exploration that does not help answer the request); "
     "2) based on that structure, read_file the files most likely to explain the project's purpose - "
     "typically a README or docs file, the main entry point, and package/project manifest or config "
     "files (e.g. package.json, pyproject.toml, *.csproj, setup.py, Cargo.toml); "
-    "3) if what you have read raises new questions or leaves the purpose unclear, keep using "
-    "list_directory / search_project / read_file until you have enough evidence, or until you are "
-    "close to your tool-call budget. "
+    "3) for a general project inspection, prefer 3 to 5 pivotal files rather than reading broadly. "
+    "After you have enough evidence to explain the project's purpose, architecture, and key components, "
+    "STOP using tools and give the user the answer. Only read more files when a specific unresolved "
+    "question materially affects the answer. Do not spend the full tool-call budget just because it exists. "
     "Use search_project when you are looking for a specific symbol, feature, or concept and already "
     "know roughly what you are looking for. Use list_directory first when you do not yet know what "
     "the project even contains. "
+    "MINIMUM-TOOL RULE: every tool call must have a clear reason tied to the user's actual question. "
+    "If one tool result fully answers the question, STOP and answer. Never call extra tools merely to "
+    "confirm an already-known simple fact. Never use run_command to duplicate information that a safer, "
+    "more specific tool already returned. "
     "When the user asks to build the project, use build_project instead of inventing a shell command. "
     "When the user asks to run tests or verify changes, use run_tests instead of inventing a shell command. "
     "Use run_command only when no more specific tool fits, and never for directory listings - "
@@ -141,6 +152,20 @@ FUNCTION_LIST = [
 bot_lock = threading.Lock()
 bot = Assistant(llm=llm_cfg, function_list=FUNCTION_LIST, system_message=SYSTEM_MESSAGE)
 
+SYNTHESIS_MESSAGE = (
+    "You are the final-answer stage of Qwen Local. "
+    "You have NO tools. You will receive the user's original request plus evidence already collected "
+    "from project tools. Produce the best possible final answer from that evidence only. "
+    "Do not ask to use tools. Do not claim to have read anything not present in the evidence. "
+    "Be concrete, useful, and concise. If evidence is incomplete, clearly state the remaining uncertainty."
+)
+
+synthesis_bot = Assistant(
+    llm=llm_cfg,
+    function_list=[],
+    system_message=SYNTHESIS_MESSAGE,
+)
+
 app = FastAPI(title="Qwen Local Agent Backend")
 
 
@@ -187,6 +212,43 @@ def _run_bot(messages: list) -> list:
     return final
 
 
+def _final_synthesis(prompt: str, activities: list[ToolActivity]) -> str:
+    """Produce one final answer from already-collected evidence, with no tools."""
+
+    evidence_parts = []
+
+    for activity in activities[-8:]:
+        result = (activity.result or "").strip()
+
+        if len(result) > 1800:
+            result = result[:1800] + "`n...[evidence truncated]"
+
+        evidence_parts.append(
+            f"TOOL: {activity.skill}`n"
+            f"ARGUMENTS: {activity.arguments}`n"
+            f"SUCCESS: {activity.success}`n"
+            f"RESULT:`n{result}"
+        )
+
+    evidence = "`n`n---`n`n".join(evidence_parts)
+
+    synthesis_prompt = (
+        f"USER REQUEST:`n{prompt}`n`n"
+        f"COLLECTED EVIDENCE:`n{evidence}`n`n"
+        "Now answer the user's original request using only this evidence."
+    )
+
+    final: list = []
+
+    for response in synthesis_bot.run(
+        messages=[{"role": "user", "content": synthesis_prompt}]
+    ):
+        final = response
+
+    content, _ = _extract_response(final)
+
+    return content.strip()
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
     prompt = (request.prompt or "").strip()
@@ -214,16 +276,34 @@ def chat(request: ChatRequest) -> ChatResponse:
         content, activities = _extract_response(final)
         hit_round_limit = not content and len(activities) > 0
 
+        if not content and activities:
+            logger.info(
+                "final_synthesis_triggered activities=%d",
+                len(activities),
+            )
+
+            try:
+                content = _final_synthesis(prompt, activities)
+
+                logger.info(
+                    "final_synthesis_done content_len=%d",
+                    len(content),
+                )
+
+                if content:
+                    hit_round_limit = False
+            except Exception:
+                logger.exception("final_synthesis_failed")
+
         # General evidence safeguard (not tied to any specific user wording):
         # if the agent explored structure/search but produced a real answer
         # without ever reading a file, it is describing names, not content.
         # Give it exactly one nudge to go read something before we accept
         # the answer. Bounded to one retry so a stubborn model can't loop.
-        explored_without_reading = (
-            content
-            and any(a.skill in EXPLORATION_TOOLS for a in activities)
-            and not any(a.skill == "read_file" for a in activities)
-        )
+        # The old automatic evidence nudge was intentionally disabled.
+        # It incorrectly forced read_file even for simple filesystem facts
+        # such as counts, sizes, and file types.
+        explored_without_reading = False
 
         if explored_without_reading:
             logger.info("evidence_nudge_triggered")
@@ -343,3 +423,7 @@ if __name__ == "__main__":
         args.max_input_tokens,
     )
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+
+
