@@ -19,6 +19,8 @@
                 <ComboBoxItem Content="llama.cpp"/>
                 <ComboBoxItem Content="OpenAI-compatible (Ollama / LM Studio)"/>
             </ComboBox>
+            <TextBlock Text="اسم ملف الإعداد" Foreground="#9CA3AF" Margin="0,8,0,4"/>
+            <TextBox x:Name="ProfileNameBox" Padding="8" Text="الافتراضي" Background="#202938" Foreground="White" BorderBrush="#334155"/>
         </StackPanel>
         <Grid x:Name="ServerGrid" Grid.Row="3" Margin="0,0,0,10">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -57,6 +59,7 @@
             <TextBlock x:Name="ConnectionResult" Margin="10,10,0,0" Foreground="#9CA3AF" TextWrapping="Wrap"/>
         </StackPanel>
         <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="حفظ كملف إعداد" Width="120" Margin="0,0,8,0" Click="SaveProfile_Click"/>
             <Button Content="إلغاء" Width="90" Margin="0,0,8,0" Click="Cancel_Click"/>
             <Button Content="حفظ واختبار" Width="120" Click="Save_Click"/>
         </StackPanel>

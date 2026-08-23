@@ -19,6 +19,7 @@ public partial class ModelSetupWindow : Window
         ModelBox.Text = settings.ModelFile ?? ModelSettingsStore.DiscoverModel() ?? "";
         EndpointBox.Text = ModelSettingsStore.NormalizeEndpoint(settings.EndpointUrl);
         ModelNameBox.Text = settings.ModelName == "local-model" ? "" : settings.ModelName;
+        ProfileNameBox.Text = settings.ProfileName;
         ContextSizeBox.Text = settings.ContextSize.ToString();
         GpuLayersBox.Text = settings.GpuLayers.ToString();
         FlashAttentionBox.IsChecked = settings.FlashAttention;
@@ -30,6 +31,7 @@ public partial class ModelSetupWindow : Window
 
     public ModelSettings Settings => new()
     {
+        ProfileName = string.IsNullOrWhiteSpace(ProfileNameBox.Text) ? "الافتراضي" : ProfileNameBox.Text.Trim(),
         ConnectionMode = (ModeBox.SelectedValue as string) ?? "llama.cpp",
         ServerExecutable = ServerBox.Text.Trim(),
         ModelFile = ModelBox.Text.Trim(),
@@ -215,4 +217,16 @@ public partial class ModelSetupWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+
+    private void SaveProfile_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = Settings;
+        if (string.IsNullOrWhiteSpace(settings.ProfileName))
+        {
+            MessageBox.Show(this, "اكتب اسمًا لملف الإعداد.", "اسم غير صالح", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        ModelSettingsStore.SaveProfile(new ModelProfile { Name = settings.ProfileName, Settings = settings });
+        MessageBox.Show(this, "تم حفظ ملف الإعداد ويمكن استخدامه لاحقًا.", "تم الحفظ", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
 }

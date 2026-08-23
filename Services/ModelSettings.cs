@@ -6,6 +6,7 @@ namespace QwenLocal.Services;
 
 public sealed class ModelSettings
 {
+    public string ProfileName { get; set; } = "الافتراضي";
     public string ConnectionMode { get; set; } = "llama.cpp";
     public string? ServerExecutable { get; set; }
     public string? ModelFile { get; set; }
@@ -16,6 +17,12 @@ public sealed class ModelSettings
     public bool FlashAttention { get; set; } = true;
 }
 
+public sealed class ModelProfile
+{
+    public string Name { get; set; } = "الافتراضي";
+    public ModelSettings Settings { get; set; } = new();
+}
+
 public static class ModelSettingsStore
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -23,6 +30,29 @@ public static class ModelSettingsStore
     public static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "QwenLocal", "settings.json");
+
+    public static string ProfilesFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "QwenLocal", "profiles.json");
+
+    public static IReadOnlyList<ModelProfile> LoadProfiles()
+    {
+        try
+        {
+            if (File.Exists(ProfilesFilePath))
+                return JsonSerializer.Deserialize<List<ModelProfile>>(File.ReadAllText(ProfilesFilePath)) ?? new();
+        }
+        catch { }
+        return new[] { new ModelProfile() };
+    }
+
+    public static void SaveProfile(ModelProfile profile)
+    {
+        var profiles = LoadProfiles().Where(p => !p.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        profiles.Add(profile);
+        Directory.CreateDirectory(Path.GetDirectoryName(ProfilesFilePath)!);
+        File.WriteAllText(ProfilesFilePath, JsonSerializer.Serialize(profiles, Options));
+    }
 
     public static string NormalizeEndpoint(string value)
     {
